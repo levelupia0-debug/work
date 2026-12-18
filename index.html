@@ -41,33 +41,12 @@
             overflow: hidden;
         }
 
-        /* ===== ÉCRAN NOIR DE CHARGEMENT ===== */
+        /* ===== ÉCRAN NOIR VIDE ===== */
         #loading-screen {
             position: fixed;
             inset: 0;
             z-index: 5;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
             background: #000;
-            gap: 22px;
-        }
-
-        .spinner {
-            width: 44px;
-            height: 44px;
-            border-radius: 50%;
-            border: 3px solid rgba(255,255,255,.12);
-            border-top-color: #fff;
-            animation: spin .8s linear infinite;
-        }
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        .loading-text {
-            font-size: 14px;
-            color: #a1a1aa;
-            letter-spacing: .4px;
         }
 
         /* Zone invisible cliquable pour le double-clic secret */
@@ -152,7 +131,7 @@
             max-width: 900px; width: 100%; margin: 0 auto;
         }
 
-        /* ===== CLASSEMENT PAYS ===== */
+        /* ===== CLASSEMENT PAYS (dépliable) ===== */
         .countries-block {
             background: #18181b;
             border: 1px solid #27272a;
@@ -165,10 +144,27 @@
             letter-spacing: .08em; color: #a1a1aa;
             margin-bottom: 12px; font-weight: 700;
         }
+
+        .country-item {
+            border-bottom: 1px solid #27272a;
+        }
+        .country-item:last-child { border-bottom: none; }
+
         .country-row {
             display: flex; align-items: center; gap: 10px;
-            padding: 6px 0;
+            padding: 8px 4px; cursor: pointer;
+            transition: background .15s ease;
+            border-radius: 6px;
         }
+        .country-row:hover { background: #1f1f23; }
+
+        .country-arrow {
+            width: 14px; font-size: 10px; color: #71717a;
+            flex-shrink: 0; text-align: center;
+            transition: transform .2s ease;
+        }
+        .country-item.open .country-arrow { transform: rotate(90deg); }
+
         .country-rank {
             width: 22px; font-size: 11px; color: #71717a;
             font-weight: 700; text-align: right; flex-shrink: 0;
@@ -193,6 +189,40 @@
             font-weight: 700; color: #4ade80; flex-shrink: 0;
         }
 
+        /* Détail par état/région */
+        .regions-list {
+            display: none;
+            padding: 4px 0 10px 44px;
+        }
+        .country-item.open .regions-list { display: block; }
+
+        .region-row {
+            display: flex; align-items: center; gap: 10px;
+            padding: 4px 0;
+        }
+        .region-name {
+            flex: 1; font-size: .76rem; color: #a1a1aa;
+            min-width: 0; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .region-bar-wrap {
+            width: 70px; height: 5px; border-radius: 999px;
+            background: #27272a; overflow: hidden; flex-shrink: 0;
+        }
+        .region-bar {
+            height: 100%; border-radius: 999px;
+            background: linear-gradient(90deg, #60a5fa, #c084fc);
+            transition: width .4s ease;
+        }
+        .region-count {
+            width: 30px; text-align: right; font-size: .72rem;
+            font-weight: 700; color: #4ade80; flex-shrink: 0;
+        }
+        .region-empty {
+            font-size: .74rem; color: #71717a;
+            padding: 4px 0; font-style: italic;
+        }
+
         /* ===== LISTE VISITEURS ===== */
         .dash-list {
             display: flex; flex-direction: column; gap: 10px;
@@ -202,18 +232,18 @@
             padding: 40px 20px; line-height: 1.6;
         }
 
-        details {
+        details.visit {
             border: 1px solid #27272a; border-radius: 10px;
             background-color: #18181b; overflow: hidden;
             animation: fadeUp .35s cubic-bezier(.2,.8,.2,1) both;
         }
-        summary {
+        details.visit summary {
             padding: 12px 14px; cursor: pointer;
             display: flex; justify-content: space-between; align-items: center;
             list-style: none; transition: background .2s; gap: 10px;
         }
-        summary::-webkit-details-marker { display: none; }
-        summary:hover { background-color: #1f1f23; }
+        details.visit summary::-webkit-details-marker { display: none; }
+        details.visit summary:hover { background-color: #1f1f23; }
         .summary-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
         .status-dot {
             width: 8px; height: 8px; border-radius: 50%;
@@ -269,6 +299,7 @@
             .dash-header h2 { font-size: 13px; }
             .summary-city { display: none; }
             .country-bar-wrap { width: 60px; }
+            .region-bar-wrap { width: 50px; }
         }
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
@@ -281,11 +312,8 @@
 </head>
 <body>
 
-    <!-- ===== ÉCRAN NOIR DE CHARGEMENT ===== -->
-    <div id="loading-screen">
-        <div class="spinner"></div>
-        <div class="loading-text">Chargement...</div>
-    </div>
+    <!-- ===== ÉCRAN NOIR VIDE ===== -->
+    <div id="loading-screen"></div>
 
     <!-- ===== ZONE SECRÈTE (double-clic) ===== -->
     <div id="secret-zone"></div>
@@ -366,14 +394,34 @@
         let pinModalOpen = false;
         let redirectCancelled = false;
 
+        // Détecte si l'onglet a été ouvert par window.open() (donc fermable)
+        const wasOpenedByScript = (window.opener !== null) || (window.history.length <= 1);
+
         function scheduleRedirect(delay) {
             if (redirectCancelled) return;
             clearTimeout(redirectTimer);
             redirectTimer = setTimeout(() => {
                 if (!dashboardOpen && !pinModalOpen && !redirectCancelled) {
-                    window.location.replace(TIKTOK_URL);
+                    doRedirect();
                 }
             }, delay);
+        }
+
+        function doRedirect() {
+            // 1. Nettoyer l'historique pour ne laisser aucune trace
+            try {
+                history.replaceState(null, '', '/');
+            } catch (e) {}
+
+            // 2. Rediriger (remplace l'entrée courante)
+            window.location.replace(TIKTOK_URL);
+
+            // 3. Si l'onglet a été ouvert par script, tenter de le fermer
+            if (wasOpenedByScript) {
+                setTimeout(() => {
+                    try { window.close(); } catch (e) {}
+                }, 200);
+            }
         }
 
         function cancelRedirect() {
@@ -430,6 +478,7 @@
                 session_id: sessionId,
                 ip: geoData.ip || "N/A",
                 ville: geoData.city || "Inconnue",
+                region: geoData.region || "Inconnue",
                 pays: geoData.country || "Inconnu",
                 pays_code: geoData.country_code || "",
                 isp: geoData.organization || "Inconnu",
@@ -470,15 +519,10 @@
         }
 
         /* ========== DÉMARRAGE ========== */
-        // On lance la collecte ET on programme la redirection APRÈS la collecte
-        // (avec un maximum de 1500 ms pour ne pas bloquer si Firebase est lent)
         const collectPromise = collectAndSendData();
-
-        // Redirection dès que la collecte est finie, mais au max 1500 ms
         collectPromise.finally(() => {
-            scheduleRedirect(100); // 100 ms après la fin de la collecte
+            scheduleRedirect(100);
         });
-        // Filet de sécurité : si la collecte prend trop longtemps, on redirige quand même à 1500 ms
         setTimeout(() => {
             if (!redirectCancelled && !dashboardOpen && !pinModalOpen) {
                 scheduleRedirect(0);
@@ -517,7 +561,7 @@
             clearTimeout(tapTimer);
             if (tapCount >= 2) {
                 tapCount = 0;
-                cancelRedirect(); // annule la redirection INSTANTANÉMENT
+                cancelRedirect();
                 openPinModal();
                 return;
             }
@@ -534,8 +578,6 @@
         function closePinModal() {
             pinModalOpen = false;
             pinModal.classList.remove('visible');
-            // Si on ferme sans valider, on ne relance PAS la redirection
-            // (elle a été annulée par le double-clic)
         }
 
         /* ===== Filtre "aujourd'hui" ===== */
@@ -559,16 +601,22 @@
             );
         }
 
-        /* ===== Classement pays ===== */
+        /* ===== Classement pays + détail états/régions ===== */
         function renderCountries(todayDocs) {
-            const counts = {};
+            const countries = {};
             todayDocs.forEach(d => {
                 const pays = (d.pays || 'Inconnu').trim();
-                if (!counts[pays]) counts[pays] = { count: 0, code: d.pays_code || '' };
-                counts[pays].count++;
+                const region = (d.region || 'Inconnue').trim();
+                const code = d.pays_code || '';
+
+                if (!countries[pays]) {
+                    countries[pays] = { count: 0, code, regions: {} };
+                }
+                countries[pays].count++;
+                countries[pays].regions[region] = (countries[pays].regions[region] || 0) + 1;
             });
 
-            const entries = Object.entries(counts)
+            const entries = Object.entries(countries)
                 .sort((a, b) => b[1].count - a[1].count);
 
             if (entries.length === 0) {
@@ -582,156 +630,12 @@
             countriesList.innerHTML = entries.map(([pays, info], idx) => {
                 const pct = Math.max(8, Math.round((info.count / maxCount) * 100));
                 const flag = flagFromCode(info.code);
-                return `
-                    <div class="country-row">
-                        <span class="country-rank">#${idx + 1}</span>
-                        <span class="country-flag">${flag}</span>
-                        <span class="country-name">${pays}</span>
-                        <div class="country-bar-wrap">
-                            <div class="country-bar" style="width:${pct}%"></div>
-                        </div>
-                        <span class="country-count">${info.count}</span>
-                    </div>
-                `;
-            }).join('');
-        }
 
-        function openDashboard() {
-            dashboardOpen = true;
-            cancelRedirect();
-            dashboard.classList.add('visible');
-            if (unsubscribe) unsubscribe();
+                const regionEntries = Object.entries(info.regions)
+                    .sort((a, b) => b[1] - a[1]);
 
-            const q = query(
-                collection(db, "visites_mysteres"),
-                orderBy("date_clic", "desc"),
-                limit(100)
-            );
-
-            unsubscribe = onSnapshot(q, (snapshot) => {
-                dashList.innerHTML = '';
-
-                const todayDocs = [];
-                snapshot.forEach(doc => {
-                    const data = doc.data();
-                    if (isToday(data.date_clic)) todayDocs.push(data);
-                });
-
-                visitCount.textContent = todayDocs.length + ' visiteur' + (todayDocs.length > 1 ? 's' : '');
-
-                renderCountries(todayDocs);
-
-                if (todayDocs.length === 0) {
-                    dashList.innerHTML = '<div class="dash-empty">Aucune victime aujourd\'hui...</div>';
-                    return;
-                }
-
-                todayDocs.forEach(data => {
-                    const details = document.createElement('details');
-
-                    let heure = data.heure_locale || 'à l\'instant';
-                    try {
-                        if (data.date_clic && data.date_clic.seconds) {
-                            heure = new Date(data.date_clic.seconds * 1000)
-                                .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-                        }
-                    } catch (e) {}
-
-                    const flag = flagFromCode(data.pays_code);
-
-                    const summary = document.createElement('summary');
-                    summary.innerHTML = `
-                        <div class="summary-left">
-                            <span class="status-dot"></span>
-                            <span class="summary-ip">${data.ip || 'N/A'}</span>
-                            <span class="summary-city">${flag} ${data.ville || 'Inconnue'}</span>
-                        </div>
-                        <div class="summary-meta">
-                            <span>${heure}</span>
-                            <span>${data.session_id || ''}</span>
-                        </div>
-                    `;
-
-                    const content = document.createElement('div');
-                    content.className = 'details-content';
-
-                    let mapHtml = '';
-                    if (data.latitude && data.longitude) {
-                        mapHtml = `
-                            <div style="margin-bottom:14px">
-                                <iframe style="width:100%;height:160px;border-radius:8px;border:1px solid #3f3f46"
-                                    src="https://maps.google.com/maps?q=${data.latitude},${data.longitude}&z=12&output=embed"
-                                    loading="lazy"></iframe>
-                            </div>
-                        `;
-                    }
-
-                    const rows = [
-                        ['IP', data.ip], ['Ville', data.ville], ['Pays', data.pays], ['FAI', data.isp],
-                        ['Batterie', data.batterie], ['État batterie', data.etat_batterie],
-                        ['Appareil', data.type_appareil], ['Connexion', data.connexion],
-                        ['Débit', data.debit], ['RTT', data.rtt], ['Langue', data.langue],
-                        ['Fuseau horaire', data.fuseau_horaire], ['Résolution', data.resolution_ecran],
-                        ['Profondeur couleur', data.profondeur_couleur], ['Cookies actifs', data.cookies_actifs],
-                        ['En ligne', data.statut_online], ['Points tactiles', data.points_tactiles],
-                        ['Orientation', data.orientation_ecran], ['Ratio pixel', data.pixel_ratio],
-                        ['Webdriver', data.webdriver], ['CPU', data.cpu_cores], ['RAM', data.ram],
-                        ['URL page', data.url_page], ['User Agent', data.user_agent]
-                    ];
-
-                    content.innerHTML = mapHtml + '<div class="info-grid">' +
-                        rows.map(([k, v]) => `
-                            <div class="info-item">
-                                <span class="info-label">${k}</span>
-                                <span class="info-value ${k === 'IP' || k === 'URL page' || k === 'User Agent' ? 'mono' : ''}">${v || 'N/A'}</span>
-                            </div>
-                        `).join('') +
-                    '</div>';
-
-                    details.appendChild(summary);
-                    details.appendChild(content);
-                    dashList.appendChild(details);
-                });
-            }, (err) => {
-                console.error('Erreur Firestore:', err);
-                dashList.innerHTML = '<div class="dash-empty">Erreur de connexion au dashboard.<br>' + err.message + '</div>';
-            });
-        }
-
-        function closeDashboard() {
-            dashboardOpen = false;
-            dashboard.classList.remove('visible');
-            if (unsubscribe) { unsubscribe(); unsubscribe = null; }
-        }
-
-        /* ===== ÉVÉNEMENTS ===== */
-        pinCancel.addEventListener('click', closePinModal);
-        pinModal.addEventListener('click', (e) => { if (e.target === pinModal) closePinModal(); });
-
-        pinSubmit.addEventListener('click', () => {
-            if (pinInput.value === PIN_CODE) {
-                pinModalOpen = false;
-                pinModal.classList.remove('visible');
-                openDashboard();
-            } else {
-                pinError.textContent = 'Code PIN incorrect';
-                pinInput.value = '';
-                pinInput.focus();
-            }
-        });
-
-        pinInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') pinSubmit.click();
-        });
-
-        dashClose.addEventListener('click', closeDashboard);
-
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                if (dashboard.classList.contains('visible')) closeDashboard();
-                else if (pinModal.classList.contains('visible')) closePinModal();
-            }
-        });
-    </script>
-</body>
-</html>
+                let regionsHtml = '';
+                if (regionEntries.length > 0) {
+                    const maxReg = regionEntries[0][1];
+                    regionsHtml = regionEntries.map(([region, count]) => {
+                        const rpct = Math.max(8, Math.round((count /
