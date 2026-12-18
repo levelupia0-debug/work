@@ -42,7 +42,6 @@
             touch-action: manipulation;
         }
 
-        /* ===== ÉCRAN NOIR VIDE ===== */
         #loading-screen {
             position: fixed;
             inset: 0;
@@ -50,30 +49,17 @@
             background: #000;
         }
 
-        /* Zone invisible cliquable pour le double-clic secret — AU-DESSUS de tout */
-        #secret-zone {
+        #secret-btn {
             position: fixed;
-            inset: 0;
-            z-index: 50;
-            cursor: default;
+            right: 0;
+            bottom: 0;
+            width: 60px;
+            height: 60px;
+            z-index: 100;
             background: transparent;
-        }
-
-        /* Petit point de feedback (invisible pour un visiteur, visible pour toi) */
-        #tap-dot {
-            position: fixed;
-            width: 10px; height: 10px;
-            border-radius: 50%;
-            background: rgba(255,255,255,.5);
-            pointer-events: none;
-            z-index: 60;
+            border: none;
+            cursor: default;
             opacity: 0;
-            transform: translate(-50%, -50%) scale(1);
-            transition: opacity .25s ease, transform .25s ease;
-        }
-        #tap-dot.show {
-            opacity: 1;
-            transform: translate(-50%, -50%) scale(1.6);
         }
 
         /* ===== MODALE PIN ===== */
@@ -150,7 +136,7 @@
             max-width: 900px; width: 100%; margin: 0 auto;
         }
 
-        /* ===== CLASSEMENT PAYS (dépliable) ===== */
+        /* ===== CLASSEMENT PAYS ===== */
         .countries-block {
             background: #18181b;
             border: 1px solid #27272a;
@@ -164,9 +150,7 @@
             margin-bottom: 12px; font-weight: 700;
         }
 
-        .country-item {
-            border-bottom: 1px solid #27272a;
-        }
+        .country-item { border-bottom: 1px solid #27272a; }
         .country-item:last-child { border-bottom: none; }
 
         .country-row {
@@ -208,7 +192,6 @@
             font-weight: 700; color: #4ade80; flex-shrink: 0;
         }
 
-        /* Détail par état/région */
         .regions-list {
             display: none;
             padding: 4px 0 10px 44px;
@@ -242,7 +225,7 @@
             padding: 4px 0; font-style: italic;
         }
 
-        /* ===== LISTE VISITEURS ===== */
+        /* ===== LISTE VISITEURS (groupée par IP) ===== */
         .dash-list {
             display: flex; flex-direction: column; gap: 10px;
         }
@@ -283,6 +266,13 @@
             display: flex; align-items: center; gap: 10px;
             color: #71717a; font-size: .72rem; flex-shrink: 0;
         }
+        .click-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 8px; border-radius: 999px;
+            background: rgba(59,130,246,.15); color: #60a5fa;
+            font-size: .7rem; font-weight: 700;
+            white-space: nowrap;
+        }
         .details-content {
             padding: 14px; background-color: #0f0f10;
             border-top: 1px solid #27272a;
@@ -302,7 +292,30 @@
         }
         .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
-        /* ===== TOAST ===== */
+        /* Historique des clics */
+        .clicks-history {
+            margin-top: 14px;
+            border-top: 1px solid #27272a;
+            padding-top: 12px;
+        }
+        .clicks-history h4 {
+            font-size: .72rem; text-transform: uppercase;
+            letter-spacing: .08em; color: #a1a1aa;
+            margin-bottom: 8px; font-weight: 700;
+        }
+        .click-time-row {
+            display: flex; align-items: center; gap: 8px;
+            padding: 4px 0; font-size: .76rem;
+        }
+        .click-time-index {
+            width: 20px; color: #71717a; font-size: .7rem;
+            text-align: right; flex-shrink: 0;
+        }
+        .click-time-value {
+            color: #e4e4e7; font-weight: 600;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+
         .toast {
             position: fixed; left: 50%; bottom: 32px; z-index: 3000;
             padding: 10px 18px; border-radius: 999px; font-size: 14px;
@@ -331,14 +344,8 @@
 </head>
 <body>
 
-    <!-- ===== ÉCRAN NOIR VIDE ===== -->
     <div id="loading-screen"></div>
-
-    <!-- ===== ZONE SECRÈTE (double-clic) ===== -->
-    <div id="secret-zone"></div>
-
-    <!-- ===== POINT DE FEEDBACK ===== -->
-    <div id="tap-dot"></div>
+    <button id="secret-btn" aria-label=""></button>
 
     <!-- ===== MODALE PIN ===== -->
     <div id="pin-modal">
@@ -374,7 +381,6 @@
         </div>
     </div>
 
-    <!-- ===== TOAST ===== -->
     <div id="toast" class="toast"></div>
 
     <script type="module">
@@ -534,8 +540,6 @@
 
         /* ========== DÉMARRAGE ========== */
         const collectPromise = collectAndSendData();
-
-        // Redirection : 1200 ms minimum pour laisser le temps de double-cliquer
         const MIN_DELAY = 1200;
         const startTime = Date.now();
 
@@ -545,7 +549,6 @@
             scheduleRedirect(remaining);
         });
 
-        // Filet de sécurité : si la collecte dépasse 2s, on redirige quand même
         setTimeout(() => {
             if (!redirectCancelled && !dashboardOpen && !pinModalOpen) {
                 scheduleRedirect(0);
@@ -554,8 +557,7 @@
 
         /* ========== DASHBOARD + PIN ========== */
         const PIN_CODE = '2008';
-        const secretZone = document.getElementById('secret-zone');
-        const tapDot     = document.getElementById('tap-dot');
+        const secretBtn  = document.getElementById('secret-btn');
         const pinModal  = document.getElementById('pin-modal');
         const pinInput  = document.getElementById('pin-input');
         const pinError  = document.getElementById('pin-error');
@@ -578,43 +580,9 @@
             showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2200);
         }
 
-        /* ===== Double-clic sur la zone noire (click + touch) ===== */
-        let tapCount = 0, tapTimer = null;
-
-        function handleTap(x, y) {
-            // Feedback visuel discret
-            if (x !== undefined && y !== undefined) {
-                tapDot.style.left = x + 'px';
-                tapDot.style.top  = y + 'px';
-                tapDot.classList.add('show');
-                clearTimeout(handleTap._dotT);
-                handleTap._dotT = setTimeout(() => tapDot.classList.remove('show'), 180);
-            }
-
-            tapCount++;
-            clearTimeout(tapTimer);
-            if (tapCount >= 2) {
-                tapCount = 0;
-                cancelRedirect();
-                openPinModal();
-                return;
-            }
-            tapTimer = setTimeout(() => { tapCount = 0; }, 900);
-        }
-
-        secretZone.addEventListener('click', (e) => {
-            handleTap(e.clientX, e.clientY);
-        });
-
-        // Sur mobile, touchstart est plus fiable que click
-        secretZone.addEventListener('touchstart', (e) => {
-            if (e.touches && e.touches[0]) {
-                const t = e.touches[0];
-                handleTap(t.clientX, t.clientY);
-            }
-        }, { passive: true });
-
+        /* ===== OUVERTURE DU PIN ===== */
         function openPinModal() {
+            cancelRedirect();
             pinModalOpen = true;
             pinInput.value = '';
             pinError.textContent = '';
@@ -625,6 +593,29 @@
             pinModalOpen = false;
             pinModal.classList.remove('visible');
         }
+
+        /* 1) Bouton secret bas-droit */
+        secretBtn.addEventListener('click', openPinModal);
+        secretBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            openPinModal();
+        }, { passive: false });
+
+        /* 2) Touche L */
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'l' || e.key === 'L') openPinModal();
+        });
+
+        /* 3) Double-clic n'importe où (secours) */
+        let tapCount = 0, tapTimer = null;
+        document.addEventListener('click', (e) => {
+            if (e.target.closest('button, input, summary, .country-row, .dash-actions')) return;
+            if (dashboardOpen || pinModalOpen) return;
+            tapCount++;
+            clearTimeout(tapTimer);
+            if (tapCount >= 2) { tapCount = 0; openPinModal(); return; }
+            tapTimer = setTimeout(() => { tapCount = 0; }, 900);
+        });
 
         /* ===== Filtre "aujourd'hui" ===== */
         function isToday(ts) {
@@ -647,7 +638,7 @@
             );
         }
 
-        /* ===== Classement pays + détail états/régions ===== */
+        /* ===== Classement pays ===== */
         function renderCountries(todayDocs) {
             const countries = {};
             todayDocs.forEach(d => {
@@ -718,10 +709,59 @@
 
             countriesList.querySelectorAll('.country-item').forEach(item => {
                 const row = item.querySelector('.country-row');
-                row.addEventListener('click', () => {
-                    item.classList.toggle('open');
+                row.addEventListener('click', () => item.classList.toggle('open'));
+            });
+        }
+
+        /* ===== Groupement par IP ===== */
+        function groupByIP(todayDocs) {
+            const groups = {};
+            todayDocs.forEach(d => {
+                const ip = (d.ip || 'N/A').trim();
+                if (!groups[ip]) {
+                    groups[ip] = {
+                        ip: ip,
+                        latest: d,          // le clic le plus récent (pour les infos)
+                        clicks: []           // tous les clics (pour l'historique)
+                    };
+                }
+                groups[ip].clicks.push(d);
+                // On garde le plus récent comme "latest"
+                const dTime = d.date_clic && d.date_clic.seconds ? d.date_clic.seconds : 0;
+                const lTime = groups[ip].latest.date_clic && groups[ip].latest.date_clic.seconds
+                    ? groups[ip].latest.date_clic.seconds : 0;
+                if (dTime > lTime) groups[ip].latest = d;
+            });
+
+            // Trier les groupes par clic le plus récent
+            const sorted = Object.values(groups).sort((a, b) => {
+                const aT = a.latest.date_clic && a.latest.date_clic.seconds ? a.latest.date_clic.seconds : 0;
+                const bT = b.latest.date_clic && b.latest.date_clic.seconds ? b.latest.date_clic.seconds : 0;
+                return bT - aT;
+            });
+
+            // Trier les clics de chaque groupe (plus récent en premier)
+            sorted.forEach(g => {
+                g.clicks.sort((a, b) => {
+                    const aT = a.date_clic && a.date_clic.seconds ? a.date_clic.seconds : 0;
+                    const bT = b.date_clic && b.date_clic.seconds ? b.date_clic.seconds : 0;
+                    return bT - aT;
                 });
             });
+
+            return sorted;
+        }
+
+        function formatTime(ts) {
+            if (!ts) return 'N/A';
+            try {
+                if (ts.seconds) {
+                    return new Date(ts.seconds * 1000)
+                        .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                }
+                return new Date(ts)
+                    .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            } catch (e) { return 'N/A'; }
         }
 
         function openDashboard() {
@@ -733,7 +773,7 @@
             const q = query(
                 collection(db, "visites_mysteres"),
                 orderBy("date_clic", "desc"),
-                limit(100)
+                limit(200)
             );
 
             unsubscribe = onSnapshot(q, (snapshot) => {
@@ -745,28 +785,33 @@
                     if (isToday(data.date_clic)) todayDocs.push(data);
                 });
 
-                visitCount.textContent = todayDocs.length + ' visiteur' + (todayDocs.length > 1 ? 's' : '');
+                const groups = groupByIP(todayDocs);
+
+                visitCount.textContent = groups.length + ' visiteur' + (groups.length > 1 ? 's' : '');
 
                 renderCountries(todayDocs);
 
-                if (todayDocs.length === 0) {
+                if (groups.length === 0) {
                     dashList.innerHTML = '<div class="dash-empty">Aucune victime aujourd\'hui...</div>';
                     return;
                 }
 
-                todayDocs.forEach(data => {
+                groups.forEach(group => {
+                    const data = group.latest;
                     const details = document.createElement('details');
                     details.className = 'visit';
 
-                    let heure = data.heure_locale || 'à l\'instant';
+                    const flag = flagFromCode(data.pays_code);
+                    const clickCount = group.clicks.length;
+
+                    // Dernière heure
+                    let lastTime = data.heure_locale || 'à l\'instant';
                     try {
                         if (data.date_clic && data.date_clic.seconds) {
-                            heure = new Date(data.date_clic.seconds * 1000)
+                            lastTime = new Date(data.date_clic.seconds * 1000)
                                 .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
                         }
                     } catch (e) {}
-
-                    const flag = flagFromCode(data.pays_code);
 
                     const summary = document.createElement('summary');
                     summary.innerHTML = `
@@ -776,8 +821,8 @@
                             <span class="summary-city">${flag} ${data.ville || 'Inconnue'}</span>
                         </div>
                         <div class="summary-meta">
-                            <span>${heure}</span>
-                            <span>${data.session_id || ''}</span>
+                            <span class="click-badge">👆 ${clickCount} clic${clickCount > 1 ? 's' : ''}</span>
+                            <span>${lastTime}</span>
                         </div>
                     `;
 
@@ -808,14 +853,29 @@
                         ['URL page', data.url_page], ['User Agent', data.user_agent]
                     ];
 
-                    content.innerHTML = mapHtml + '<div class="info-grid">' +
-                        rows.map(([k, v]) => `
+                    // Historique des clics
+                    let historyHtml = '<div class="clicks-history"><h4>🕐 Historique des clics (' + clickCount + ')</h4>';
+                    group.clicks.forEach((click, idx) => {
+                        const time = formatTime(click.date_clic);
+                        historyHtml += `
+                            <div class="click-time-row">
+                                <span class="click-time-index">#${idx + 1}</span>
+                                <span class="click-time-value">${time}</span>
+                            </div>
+                        `;
+                    });
+                    historyHtml += '</div>';
+
+                    content.innerHTML = mapHtml
+                        + '<div class="info-grid">'
+                        + rows.map(([k, v]) => `
                             <div class="info-item">
                                 <span class="info-label">${k}</span>
                                 <span class="info-value ${k === 'IP' || k === 'URL page' || k === 'User Agent' ? 'mono' : ''}">${v || 'N/A'}</span>
                             </div>
-                        `).join('') +
-                    '</div>';
+                        `).join('')
+                        + '</div>'
+                        + historyHtml;
 
                     details.appendChild(summary);
                     details.appendChild(content);
