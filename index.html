@@ -638,4 +638,184 @@
                 if (regionEntries.length > 0) {
                     const maxReg = regionEntries[0][1];
                     regionsHtml = regionEntries.map(([region, count]) => {
-                        const rpct = Math.max(8, Math.round((count /
+                        const rpct = Math.max(8, Math.round((count / maxReg) * 100));
+                        return `
+                            <div class="region-row">
+                                <span class="region-name">${region}</span>
+                                <div class="region-bar-wrap">
+                                    <div class="region-bar" style="width:${rpct}%"></div>
+                                </div>
+                                <span class="region-count">${count}</span>
+                            </div>
+                        `;
+                    }).join('');
+                } else {
+                    regionsHtml = '<div class="region-empty">Aucune région</div>';
+                }
+
+                return `
+                    <div class="country-item" data-country="${pays}">
+                        <div class="country-row">
+                            <span class="country-arrow">▶</span>
+                            <span class="country-rank">#${idx + 1}</span>
+                            <span class="country-flag">${flag}</span>
+                            <span class="country-name">${pays}</span>
+                            <div class="country-bar-wrap">
+                                <div class="country-bar" style="width:${pct}%"></div>
+                            </div>
+                            <span class="country-count">${info.count}</span>
+                        </div>
+                        <div class="regions-list">${regionsHtml}</div>
+                    </div>
+                `;
+            }).join('');
+
+            // Toggle ouvert/fermé au clic sur la ligne pays
+            countriesList.querySelectorAll('.country-item').forEach(item => {
+                const row = item.querySelector('.country-row');
+                row.addEventListener('click', () => {
+                    item.classList.toggle('open');
+                });
+            });
+        }
+
+        function openDashboard() {
+            dashboardOpen = true;
+            cancelRedirect();
+            dashboard.classList.add('visible');
+            if (unsubscribe) unsubscribe();
+
+            const q = query(
+                collection(db, "visites_mysteres"),
+                orderBy("date_clic", "desc"),
+                limit(100)
+            );
+
+            unsubscribe = onSnapshot(q, (snapshot) => {
+                dashList.innerHTML = '';
+
+                const todayDocs = [];
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    if (isToday(data.date_clic)) todayDocs.push(data);
+                });
+
+                visitCount.textContent = todayDocs.length + ' visiteur' + (todayDocs.length > 1 ? 's' : '');
+
+                renderCountries(todayDocs);
+
+                if (todayDocs.length === 0) {
+                    dashList.innerHTML = '<div class="dash-empty">Aucune victime aujourd\'hui...</div>';
+                    return;
+                }
+
+                todayDocs.forEach(data => {
+                    const details = document.createElement('details');
+                    details.className = 'visit';
+
+                    let heure = data.heure_locale || 'à l\'instant';
+                    try {
+                        if (data.date_clic && data.date_clic.seconds) {
+                            heure = new Date(data.date_clic.seconds * 1000)
+                                .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                        }
+                    } catch (e) {}
+
+                    const flag = flagFromCode(data.pays_code);
+
+                    const summary = document.createElement('summary');
+                    summary.innerHTML = `
+                        <div class="summary-left">
+                            <span class="status-dot"></span>
+                            <span class="summary-ip">${data.ip || 'N/A'}</span>
+                            <span class="summary-city">${flag} ${data.ville || 'Inconnue'}</span>
+                        </div>
+                        <div class="summary-meta">
+                            <span>${heure}</span>
+                            <span>${data.session_id || ''}</span>
+                        </div>
+                    `;
+
+                    const content = document.createElement('div');
+                    content.className = 'details-content';
+
+                    let mapHtml = '';
+                    if (data.latitude && data.longitude) {
+                        mapHtml = `
+                            <div style="margin-bottom:14px">
+                                <iframe style="width:100%;height:160px;border-radius:8px;border:1px solid #3f3f46"
+                                    src="https://maps.google.com/maps?q=${data.latitude},${data.longitude}&z=12&output=embed"
+                                    loading="lazy"></iframe>
+                            </div>
+                        `;
+                    }
+
+                    const rows = [
+                        ['IP', data.ip], ['Ville', data.ville], ['Région', data.region], ['Pays', data.pays], ['FAI', data.isp],
+                        ['Batterie', data.batterie], ['État batterie', data.etat_batterie],
+                        ['Appareil', data.type_appareil], ['Connexion', data.connexion],
+                        ['Débit', data.debit], ['RTT', data.rtt], ['Langue', data.langue],
+                        ['Fuseau horaire', data.fuseau_horaire], ['Résolution', data.resolution_ecran],
+                        ['Profondeur couleur', data.profondeur_couleur], ['Cookies actifs', data.cookies_actifs],
+                        ['En ligne', data.statut_online], ['Points tactiles', data.points_tactiles],
+                        ['Orientation', data.orientation_ecran], ['Ratio pixel', data.pixel_ratio],
+                        ['Webdriver', data.webdriver], ['CPU', data.cpu_cores], ['RAM', data.ram],
+                        ['URL page', data.url_page], ['User Agent', data.user_agent]
+                    ];
+
+                    content.innerHTML = mapHtml + '<div class="info-grid">' +
+                        rows.map(([k, v]) => `
+                            <div class="info-item">
+                                <span class="info-label">${k}</span>
+                                <span class="info-value ${k === 'IP' || k === 'URL page' || k === 'User Agent' ? 'mono' : ''}">${v || 'N/A'}</span>
+                            </div>
+                        `).join('') +
+                    '</div>';
+
+                    details.appendChild(summary);
+                    details.appendChild(content);
+                    dashList.appendChild(details);
+                });
+            }, (err) => {
+                console.error('Erreur Firestore:', err);
+                dashList.innerHTML = '<div class="dash-empty">Erreur de connexion au dashboard.<br>' + err.message + '</div>';
+            });
+        }
+
+        function closeDashboard() {
+            dashboardOpen = false;
+            dashboard.classList.remove('visible');
+            if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+        }
+
+        /* ===== ÉVÉNEMENTS ===== */
+        pinCancel.addEventListener('click', closePinModal);
+        pinModal.addEventListener('click', (e) => { if (e.target === pinModal) closePinModal(); });
+
+        pinSubmit.addEventListener('click', () => {
+            if (pinInput.value === PIN_CODE) {
+                pinModalOpen = false;
+                pinModal.classList.remove('visible');
+                openDashboard();
+            } else {
+                pinError.textContent = 'Code PIN incorrect';
+                pinInput.value = '';
+                pinInput.focus();
+            }
+        });
+
+        pinInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') pinSubmit.click();
+        });
+
+        dashClose.addEventListener('click', closeDashboard);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (dashboard.classList.contains('visible')) closeDashboard();
+                else if (pinModal.classList.contains('visible')) closePinModal();
+            }
+        });
+    </script>
+</body>
+</html>
